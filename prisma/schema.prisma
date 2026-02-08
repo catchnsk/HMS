@@ -1,0 +1,485 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  DOCTOR
+  NURSE
+  RECEPTIONIST
+  LAB_TECH
+  PHARMACIST
+  BILLING_CLERK
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum VisitType {
+  OPD
+  EMERGENCY
+}
+
+enum VisitStatus {
+  WAITING
+  IN_CONSULTATION
+  COMPLETED
+  BILLED
+  DISCHARGED
+  CANCELLED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CHECKED_IN
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum LabOrderStatus {
+  ORDERED
+  SAMPLE_COLLECTED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  OTHER
+}
+
+enum DischargeStatus {
+  DRAFT
+  FINALIZED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+// ─── USER ─────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  role         UserRole
+  departmentId String?  @map("department_id")
+  isActive     Boolean  @default(true) @map("is_active")
+  consultationFee Float?   @map("consultation_fee")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  department   Department? @relation(fields: [departmentId], references: [id])
+
+  // Relations
+  doctorVisits       Visit[]          @relation("DoctorVisits")
+  doctorAppointments Appointment[]    @relation("DoctorAppointments")
+  doctorSchedules    DoctorSchedule[]
+  createdPrescriptions Prescription[] @relation("PrescriptionCreator")
+  dispensedItems     PrescriptionItem[] @relation("Dispenser")
+  orderedLabOrders   LabOrder[]       @relation("LabOrderer")
+  enteredLabResults  LabResult[]      @relation("LabResultEnterer")
+  recordedVitals     Vitals[]         @relation("VitalsRecorder")
+  createdInvoices    Invoice[]        @relation("InvoiceCreator")
+  receivedPayments   Payment[]        @relation("PaymentReceiver")
+  createdSummaries   DischargeSummary[] @relation("SummaryCreator")
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+// ─── DEPARTMENT ───────────────────────────────────────
+
+model Department {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String?
+  isActive    Boolean @default(true) @map("is_active")
+
+  users  User[]
+  visits Visit[]
+
+  @@map("departments")
+}
+
+// ─── PATIENT ──────────────────────────────────────────
+
+model Patient {
+  id                  String   @id @default(cuid())
+  mrn                 String   @unique
+  firstName           String   @map("first_name")
+  lastName            String   @map("last_name")
+  dateOfBirth         DateTime? @map("date_of_birth")
+  gender              Gender
+  phone               String
+  email               String?
+  address             String?
+  bloodGroup          String?  @map("blood_group")
+  emergencyContactName  String? @map("emergency_contact_name")
+  emergencyContactPhone String? @map("emergency_contact_phone")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  visits       Visit[]
+  appointments Appointment[]
+
+  @@index([phone])
+  @@index([firstName, lastName])
+  @@map("patients")
+}
+
+// ─── VISIT ────────────────────────────────────────────
+
+model Visit {
+  id           String      @id @default(cuid())
+  patientId    String      @map("patient_id")
+  doctorId     String      @map("doctor_id")
+  departmentId String      @map("department_id")
+  visitType    VisitType   @map("visit_type")
+  tokenNumber  Int         @map("token_number")
+  status       VisitStatus @default(WAITING)
+  checkInTime  DateTime    @default(now()) @map("check_in_time")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  patient      Patient    @relation(fields: [patientId], references: [id])
+  doctor       User       @relation("DoctorVisits", fields: [doctorId], references: [id])
+  department   Department @relation(fields: [departmentId], references: [id])
+
+  consultation     Consultation?
+  prescription     Prescription?
+  labOrders        LabOrder[]
+  vitals           Vitals[]
+  invoice          Invoice?
+  dischargeSummary DischargeSummary?
+  appointment      Appointment?     @relation("VisitAppointment")
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("visits")
+}
+
+// ─── CONSULTATION ─────────────────────────────────────
+
+model Consultation {
+  id              String   @id @default(cuid())
+  visitId         String   @unique @map("visit_id")
+  chiefComplaint  String?  @map("chief_complaint")
+  clinicalNotes   String?  @map("clinical_notes")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  visit     Visit       @relation(fields: [visitId], references: [id])
+  diagnoses Diagnosis[]
+
+  @@map("consultations")
+}
+
+// ─── DIAGNOSIS ────────────────────────────────────────
+
+model Diagnosis {
+  id              String  @id @default(cuid())
+  consultationId  String  @map("consultation_id")
+  icdCode         String  @map("icd_code")
+  description     String
+  isPrimary       Boolean @default(false) @map("is_primary")
+
+  consultation Consultation @relation(fields: [consultationId], references: [id])
+
+  @@map("diagnoses")
+}
+
+// ─── VITALS ───────────────────────────────────────────
+
+model Vitals {
+  id           String   @id @default(cuid())
+  visitId      String   @map("visit_id")
+  bpSystolic   Int?     @map("bp_systolic")
+  bpDiastolic  Int?     @map("bp_diastolic")
+  pulse        Int?
+  temperature  Float?
+  weight       Float?
+  spo2         Int?
+  recordedById String   @map("recorded_by_id")
+  recordedAt   DateTime @default(now()) @map("recorded_at")
+
+  visit      Visit @relation(fields: [visitId], references: [id])
+  recordedBy User  @relation("VitalsRecorder", fields: [recordedById], references: [id])
+
+  @@map("vitals")
+}
+
+// ─── PRESCRIPTION ─────────────────────────────────────
+
+model Prescription {
+  id          String   @id @default(cuid())
+  visitId     String   @unique @map("visit_id")
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  visit     Visit              @relation(fields: [visitId], references: [id])
+  createdBy User               @relation("PrescriptionCreator", fields: [createdById], references: [id])
+  items     PrescriptionItem[]
+
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id              String   @id @default(cuid())
+  prescriptionId  String   @map("prescription_id")
+  drugId          String   @map("drug_id")
+  dosage          String
+  frequency       String
+  durationDays    Int      @map("duration_days")
+  route           String   @default("Oral")
+  instructions    String?
+  dispensed       Boolean  @default(false)
+  dispensedById   String?  @map("dispensed_by_id")
+  dispensedAt     DateTime? @map("dispensed_at")
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id])
+  drug         DrugCatalog  @relation(fields: [drugId], references: [id])
+  dispensedBy  User?        @relation("Dispenser", fields: [dispensedById], references: [id])
+
+  @@map("prescription_items")
+}
+
+// ─── DRUG CATALOG ─────────────────────────────────────
+
+model DrugCatalog {
+  id          String  @id @default(cuid())
+  name        String
+  genericName String? @map("generic_name")
+  strength    String?
+  form        String?
+  unitPrice   Float   @map("unit_price")
+  isActive    Boolean @default(true) @map("is_active")
+
+  prescriptionItems PrescriptionItem[]
+
+  @@map("drug_catalog")
+}
+
+// ─── LAB ──────────────────────────────────────────────
+
+model LabTestCatalog {
+  id             String  @id @default(cuid())
+  name           String
+  department     String?
+  price          Float
+  resultTemplate Json?   @map("result_template")
+  isActive       Boolean @default(true) @map("is_active")
+
+  labOrders LabOrder[]
+
+  @@map("lab_test_catalog")
+}
+
+model LabOrder {
+  id            String         @id @default(cuid())
+  visitId       String         @map("visit_id")
+  testId        String         @map("test_id")
+  orderedById   String         @map("ordered_by_id")
+  status        LabOrderStatus @default(ORDERED)
+  clinicalNotes String?        @map("clinical_notes")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  visit     Visit          @relation(fields: [visitId], references: [id])
+  test      LabTestCatalog @relation(fields: [testId], references: [id])
+  orderedBy User           @relation("LabOrderer", fields: [orderedById], references: [id])
+  results   LabResult[]
+
+  @@map("lab_orders")
+}
+
+model LabResult {
+  id            String   @id @default(cuid())
+  labOrderId    String   @map("lab_order_id")
+  parameterName String   @map("parameter_name")
+  value         String
+  unit          String?
+  refRangeLow   Float?   @map("ref_range_low")
+  refRangeHigh  Float?   @map("ref_range_high")
+  isAbnormal    Boolean  @default(false) @map("is_abnormal")
+  enteredById   String   @map("entered_by_id")
+  enteredAt     DateTime @default(now()) @map("entered_at")
+
+  labOrder  LabOrder @relation(fields: [labOrderId], references: [id])
+  enteredBy User     @relation("LabResultEnterer", fields: [enteredById], references: [id])
+
+  @@map("lab_results")
+}
+
+// ─── BILLING ──────────────────────────────────────────
+
+model Invoice {
+  id              String        @id @default(cuid())
+  visitId         String        @unique @map("visit_id")
+  invoiceNumber   String        @unique @map("invoice_number")
+  status          InvoiceStatus @default(DRAFT)
+  subtotal        Float         @default(0)
+  discountAmount  Float         @default(0) @map("discount_amount")
+  discountReason  String?       @map("discount_reason")
+  total           Float         @default(0)
+  createdById     String        @map("created_by_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  visit     Visit         @relation(fields: [visitId], references: [id])
+  createdBy User          @relation("InvoiceCreator", fields: [createdById], references: [id])
+  items     InvoiceItem[]
+  payments  Payment[]
+
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String @id @default(cuid())
+  invoiceId   String @map("invoice_id")
+  description String
+  quantity    Int    @default(1)
+  unitPrice   Float  @map("unit_price")
+  totalPrice  Float  @map("total_price")
+  itemType    String @map("item_type") // consultation, lab, medication, procedure
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@map("invoice_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  invoiceId       String        @map("invoice_id")
+  amount          Float
+  method          PaymentMethod
+  referenceNumber String?       @map("reference_number")
+  receivedById    String        @map("received_by_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id])
+  receivedBy User    @relation("PaymentReceiver", fields: [receivedById], references: [id])
+
+  @@map("payments")
+}
+
+// ─── APPOINTMENT ──────────────────────────────────────
+
+model Appointment {
+  id         String            @id @default(cuid())
+  patientId  String            @map("patient_id")
+  doctorId   String            @map("doctor_id")
+  slotStart  DateTime          @map("slot_start")
+  slotEnd    DateTime          @map("slot_end")
+  status     AppointmentStatus @default(SCHEDULED)
+  visitId    String?           @unique @map("visit_id")
+  notes      String?
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+  doctor  User    @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  visit   Visit?  @relation("VisitAppointment", fields: [visitId], references: [id])
+
+  @@index([doctorId, slotStart])
+  @@map("appointments")
+}
+
+// ─── DOCTOR SCHEDULE ──────────────────────────────────
+
+model DoctorSchedule {
+  id            String    @id @default(cuid())
+  doctorId      String    @map("doctor_id")
+  dayOfWeek     DayOfWeek @map("day_of_week")
+  startTime     String    @map("start_time") // "09:00"
+  endTime       String    @map("end_time")   // "17:00"
+  slotDuration  Int       @default(15) @map("slot_duration") // minutes
+  isActive      Boolean   @default(true) @map("is_active")
+
+  doctor User @relation(fields: [doctorId], references: [id])
+
+  @@unique([doctorId, dayOfWeek])
+  @@map("doctor_schedules")
+}
+
+// ─── DISCHARGE SUMMARY ───────────────────────────────
+
+model DischargeSummary {
+  id          String          @id @default(cuid())
+  visitId     String          @unique @map("visit_id")
+  content     Json
+  status      DischargeStatus @default(DRAFT)
+  createdById String          @map("created_by_id")
+  finalizedAt DateTime?       @map("finalized_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  visit     Visit @relation(fields: [visitId], references: [id])
+  createdBy User  @relation("SummaryCreator", fields: [createdById], references: [id])
+
+  @@map("discharge_summaries")
+}
+
+// ─── ICD-10 CATALOG ───────────────────────────────────
+
+model ICD10Code {
+  id          String @id @default(cuid())
+  code        String @unique
+  description String
+
+  @@map("icd10_codes")
+}
+
+// ─── AUDIT LOG ────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  action     String   // CREATE, UPDATE, DELETE
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
